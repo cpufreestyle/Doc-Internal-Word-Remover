@@ -6,6 +6,12 @@ echo   文档敏感词批量清除工具 - 本地服务器
 echo ========================================
   echo.
 
+where node >nul 2>nul
+if %errorlevel%==0 (
+  start "DWR 支付服务" /min node tools\pay-server.mjs
+  echo 支付服务已在后台启动（未配置密钥时仅提示，不影响工具）。
+)
+
 :: 自动探测可用端口（从 8080 起，若被占用则顺延），避免与已运行服务冲突
 set PORT=8080
 :findport

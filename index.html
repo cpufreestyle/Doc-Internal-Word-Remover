@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="dwr-version" content="__DWR_VERSION__">
   <meta name="description" content="纯本地运行的文档敏感词批量清除工具：Word / Excel / PPT 与文本文件，拖入即可扫描、预览、脱敏，数据不出本机。">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="icon" type="image/svg+xml" href="assets/app-icon.svg">
   <link rel="icon" type="image/x-icon" href="assets/app-icon.ico">
   <title>文档敏感词批量清除工具</title>
@@ -45,6 +45,7 @@
       </div>
       <div class="header-side">
         <button type="button" class="theme-toggle" id="themeBtn" data-tip="切换深色 / 浅色主题">深色</button>
+        <button type="button" class="ghost" id="supportBtn" hidden data-tip="通过支付宝支持开发者；纯自愿，不影响基础功能">支持开发者</button>
         <span class="ver" id="appVersion" hidden></span>
         <span id="envBadge" class="badge">环境检测中…</span>
       </div>
@@ -291,8 +292,9 @@
       </div>
 
       <div class="toolbar">
-        <button type="button" class="subtle" id="pickFilesBtn" data-tip="选择要处理的文档，可一次多选">添加文件</button>
-        <button type="button" class="subtle" id="pickDirBtn" data-tip="把文件夹里的文档一起加入（含子文件夹）">添加文件夹</button>
+        <button type="button" class="subtle" id="pickFilesBtn" data-tip="选择要处理的文档，可一次多选">添加文件</button><button type="button" class="subtle" id="checkUpdateBtn" data-tip="检查是否有新版本发布，发现新版本后提示升级">检查更新</button>
+        <button type="button" class="subtle" id="pickDirBtn" data-tip="把文件夹里的文档一起加入（含子文件夹）">添加文件夹</button><button type="button" class="subtle" id="checkUpdateBtn" data-tip="检查是否有新版本发布，发现新版本后提示升级">检查更新</button>
+    <button type="button" class="subtle" id="checkUpdateBtn" data-tip="检查是否有新版本发布，发现新版本后提示升级">检查更新</button>
         <span id="fileSummary">尚未添加文件</span>
         <span class="spacer"></span>
         <label class="switch inline" data-tip="只处理检查后确认有敏感词的文件"><input type="checkbox" id="onlyHit"> 只处理命中项</label>
@@ -312,7 +314,8 @@
           </div>
         </div>
         <button type="button" class="primary" id="runBtn" disabled data-tip="请先添加文件；添加后可先检查，再清除并导出">清除并导出</button>
-        <button type="button" class="danger" id="stopRunBtn" hidden data-tip="停止处理：已完成的文件保留结果，未开始的不会处理">停止处理</button>
+        <button type="button" class="danger" id="stopRunBtn" hidden data-tip="停止处理：已完成的文件保留结果，未开始的不会处理">停止处理</button><button type="button" class="ghost" id="updateBtn" hidden data-tip="检测到新版本，点击打开 GitHub 下载页面">立即更新</button>
+    <button type="button" class="ghost" id="updateBtn" hidden data-tip="检测到新版本，点击前往 GitHub 下载页面">立即更新</button>
         <!-- v3.4 一键撤销：仅在有原地覆盖记录时显示 -->
         <button type="button" class="ghost" id="undoBtn" hidden data-tip="把上次处理的文件还原到处理前（取自同目录 .bak 备份）"></button>
         <input type="file" id="fileInput" multiple hidden>
@@ -509,6 +512,29 @@
     </section>
   </main>
 
+  <div class="support-overlay" id="supportCard" hidden>
+    <div class="support-card" role="dialog" aria-modal="true" aria-labelledby="supportTitle">
+      <div class="support-head">
+        <div>
+          <h2 id="supportTitle">支持开发者</h2>
+          <p>付款全部进入开发者支付宝账户，工具核心功能保持免费。</p>
+        </div>
+        <button type="button" class="ghost" id="supportCloseBtn" data-tip="关闭支持窗口">关闭</button>
+      </div>
+      <div class="support-body">
+        <label>支付服务端口
+          <input type="number" id="payPortInput" value="8080" min="1024" max="65535" data-tip="本地支付服务的端口，默认 8080；改完会重新检测">
+        </label>
+        <p class="pay-state" id="payStateText">正在检测支付服务…</p>
+        <div class="support-actions">
+          <button type="button" class="primary" id="payNowBtn" data-tip="打开支付宝收银台完成支付">支付宝支付</button>
+          <button type="button" class="ghost" id="payCheckBtn" data-tip="支付完成后回到这里，检查订单状态并解锁专业版">检查支付状态</button>
+        </div>
+        <p class="support-note">支付结果以支付宝账单为准；本机只记录订单号与解锁状态，不上传任何文档。</p>
+      </div>
+    </div>
+  </div>
+
   <footer class="app-foot">
     <span>纯本地运行，数据不出本机 · michaelqiu 出品</span>
     <span class="dot">·</span>
@@ -530,6 +556,8 @@
   <script src="js/reportdocx.js"></script>
   <script src="js/reportxml.js"></script>
   <script src="js/ocr.js"></script>
+  <script src="js/pay.js"></script>
+  <script src="js/update.js"></script>
   <!-- v4.95：OCR 结果可信度判定。认错了（中文被认成拉丁字母）不等于图上干净，
        必须在 app.js 之前挂上 window.DWROcrSuspect，app.js 扫描时才会用它判「不可靠」。 -->
   <script src="js/ocrsuspect.js"></script>
@@ -537,3 +565,7 @@
 </body>
 
 </html>
+
+
+
+

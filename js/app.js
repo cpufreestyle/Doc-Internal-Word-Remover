@@ -6028,6 +6028,8 @@ async function scanFolder() {
     bindReviewNote();
     bindReviewList();
     bindExtFilter();
+    if (global.DWRPay) global.DWRPay.init();
+    if (global.DWRUpdate) global.DWRUpdate.bind();
     log('应用已就绪，已加载 ' + state.rules.length + ' 条敏感词。', 'info');
   }
 
@@ -6037,3 +6039,4 @@ async function scanFolder() {
     init();
   }
 })(window);
+

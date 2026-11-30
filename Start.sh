@@ -30,6 +30,12 @@ echo "  UOS / Linux 版"
 echo "========================================"
 echo ""
 
+# 可选：启动支付宝 Vibe Pay 支付服务（未配置密钥时仅提示，不影响工具）
+if command -v node &>/dev/null; then
+  node tools/pay-server.mjs &
+  PAY_PID=$!
+fi
+
 # ---- 自动探测可用端口 ----
 PORT=8080
 while [ $PORT -le 8099 ]; do
@@ -52,6 +58,10 @@ fi
 # ---- 检测可用的 HTTP 服务器 ----
 SERVER_PID=""
 cleanup() {
+  if [ -n "$PAY_PID" ] && kill -0 "$PAY_PID" 2>/dev/null; then
+    kill "$PAY_PID" 2>/dev/null
+    wait "$PAY_PID" 2>/dev/null
+  fi
   if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null
     wait "$SERVER_PID" 2>/dev/null

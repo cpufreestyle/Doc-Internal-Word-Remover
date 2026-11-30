@@ -52,7 +52,7 @@ bash Start.sh
 
 界面支持文件夹扫描、文件名关键字、区分大小写、扫描结果筛选、人工复核清单、批量删除和脱敏。主要按钮、标签和选项均带有悬停说明。
 
-当前 `index.html` 的 162 处解释和由脚本动态生成的 26 处说明都带键盘焦点样式。默认词库扩到 38 词，`npm test` 一次跑完全部 18 套测试。
+ 当前 `index.html` 的 168 处解释和由脚本动态生成的 26 处说明都带键盘焦点样式。默认词库扩到 38 词，`npm test` 一次跑完全部 19 套测试。
 
 报告可导出五种格式：CSV（Excel 可直接打开）、JSON（给程序读）、HTML（浏览器打印成 PDF）、
 Word 的 `.docx`（零依赖，用自带的打包器生成 OOXML，可直接在 Word 里改、盖章、走签批），
@@ -184,6 +184,38 @@ node tools/run-e2e.mjs
 
 版本变更见 `CHANGELOG.md（25 条版本记录）`。
 
+## 可选：支付宝 Vibe Pay 收款
+
+工具核心功能免费且不上传文档。如需通过支付宝支持开发者，可启用可选收款服务（电脑网站支付）：
+
+```bash
+node tools/pay-server.mjs
+```
+
+服务按下面的顺序找配置：
+
+1. **沙箱**（默认）：项目根目录有 `.alipay-sandbox.json` 时直接用它，网关固定为支付宝沙箱，不产生真实扣款。
+2. **正式**：设置 `AIPAY_ENV=production`，改读 `.env` 或环境变量。先复制模板再填写控制台里的密钥：
+
+```bash
+cp .env.example .env
+```
+
+两个配置文件和订单数据目录 `.pay-data/` 都已被 `.gitignore` 排除，不会提交。
+
+| 接口 | 作用 |
+|------|------|
+| `POST /api/pay` | 下单，返回自动提交到收银台的表单（订单 30 分钟有效） |
+| `GET /api/query?order=` | 服务端查单，以支付宝结果为准 |
+| `POST /api/notify` | 异步通知：验签、核对金额与收款方、幂等 |
+| `GET /pay/return` | 支付后的回跳页 |
+| `POST /api/refund`、`/api/refund/query`、`/api/close` | 退款、退款查询、关单（需 `X-Pay-Admin` 头，正式环境需与 `PAY_ADMIN_TOKEN` 一致） |
+
+测试分两层：`npm run test:pay` 只做本地检查，不联网；`npm run test:pay-sandbox` 用沙箱配置真实调用支付宝网关，
+覆盖下单、网关验签跳转、查单、伪造通知被拒、关单等流程，用临时端口和临时目录，结束后自动清理。
+
+支付服务只负责生成收银台、查询订单与验签通知；文档处理仍在本地完成。
+
 ## 许可
 
 MIT License。Copyright (c) 2026 cpufreestyle (michaelqiu)。
@@ -200,3 +232,4 @@ MIT License。Copyright (c) 2026 cpufreestyle (michaelqiu)。
 完整的版权声明、上游地址与逐文件 SHA256 见 `assets/ocr/NOTICE.md`，
 许可全文见 `assets/ocr/LICENSE-tesseract.js.txt` 与
 `assets/ocr/LICENSE-tesseract.js-core.txt`。
+

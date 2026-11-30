@@ -8,7 +8,7 @@
 // v4.95：本次新增 js/ocrsuspect.js（OCR 结果可信度判定），index.html 与 app.js
 // 也随之改动。升缓存版本让仍挂着旧 Service Worker 的页面在下次打开时清掉旧
 // HTML / CSS / JS，避免继续用没有「OCR 不可靠」提示的旧界面。
-const CACHE = 'dwr-v8';
+const CACHE = 'dwr-v10';
 const ASSETS = [
   './index.html', './css/style.css',
   './js/zip.js', './js/rules.js', './js/pdf.js', './js/ooxml.js', './js/util.js', './js/worker.js', './js/report.js',
@@ -27,6 +27,10 @@ const ASSETS = [
   // v4.95：OCR 结果可信度判定（中文被认成拉丁字母时不能当「干净」）。
   // 漏了它，断网时页面能开但「OCR 不可靠」提示永远不出现。
   './js/ocrsuspect.js',
+  // v4.99：支付宝 Vibe Pay 前端模块（可选收款，未配置密钥时仅隐藏入口）。
+  './js/pay.js',
+  // v4.98.5：检查更新模块（离线时不联网，按钮自动降级）
+  './js/update.js',
   './assets/app-icon.svg', './assets/app-icon.png', './manifest.json'
   ,
   // favicon：断网时浏览器仍会请求它，漏缓存则标签页图标丢失（v4.27 补）
@@ -55,3 +59,4 @@ self.addEventListener('fetch', (e) => {
     )
   );
 });
+

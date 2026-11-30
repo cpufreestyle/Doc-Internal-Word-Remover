@@ -1,4 +1,7 @@
 # 工具输出与临时文件
+.env
+.env.*
+!.env.example
 *.exe
 *.bak
 *.zip
@@ -91,3 +94,7 @@ tools/zdiag.py
 # OCR 语言模型的原始下载件：随包分发的压缩版在 assets/ocr/lang/，
 # 根目录这份只是下载残留，内容与压缩包内一致，不入库
 /*.traineddata
+/.alipay-sandbox.json
+/.alipay-sandbox.*
+# 本地支付订单记录
+/.pay-data/

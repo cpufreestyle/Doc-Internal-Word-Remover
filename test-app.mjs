@@ -478,9 +478,10 @@ const D = ctx.window;
     // v4.91：新增两个「导出 Word」按钮各 1 处说明，156 变为 158。
     // v4.92：新增两个「导出 XML」按钮各 1 处说明，158 变为 160。
     // v4.94：新增「跳过选中」「恢复全部跳过」2 处说明，160 变为 162。
+    // v4.99：支付入口 / 弹窗 / 端口 / 支付 / 检查共 5 处说明，162 变为 167。
     //   （「本次跳过」是筛选项 <option>，选项本身不承载 data-tip，说明挂在 <select> 上。）
-    check('v477-index.html 悬停说明数锁死为 162（README 同数）',
-      htmlTips === 162, 'htmlTips=' + htmlTips + ' README 写 162');
+    check('v477-index.html 悬停说明数锁死为 167（README 同数）',
+      htmlTips === 167, 'htmlTips=' + htmlTips + ' README 写 167');
   const htmlIds = Array.from(HTML2.matchAll(/\sid="([^"]+)"/g), (m) => m[1]);
   const duplicateIds = htmlIds.filter((id, i) => htmlIds.indexOf(id) !== i);
   check('v477-index.html 的 id 全局唯一',
@@ -496,7 +497,7 @@ const D = ctx.window;
       appTips === 26, 'appTips=' + appTips + ' README 写 26');
     // README 里的数字必须与代码一致：改一边不改另一边就会误导用户
     check('v459-README 的说明数与代码一致',
-      README2.indexOf('index.html` 的 162 处解释') >= 0
+      README2.indexOf('index.html` 的 167 处解释') >= 0
         && README2.indexOf('动态生成的 26 处') >= 0,
       'README 与代码不同步');
     check('v476-单栏窄屏优先显示文件区',
