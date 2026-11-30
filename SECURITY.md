@@ -4,7 +4,8 @@
 
 本工具**不联网**。所有扫描、脱敏、报告生成都在你的浏览器或 Node 进程内完成：
 
-- 网页端：`index.html` 全部资源本地加载，无任何外部请求（`Content-Security-Policy` 限制 `connect-src 'self'`）；
+- 网页端：`index.html` 全部资源本地加载，无任何外部请求（`Content-Security-Policy` 限制 `connect-src 'self'`，
+  仅额外放行 `http://127.0.0.1:*` 与 `http://localhost:*` 供可选的本地支付服务换端口用，仍限本机回环）；
 - 命令行：`scan.mjs` 只读写你指定的目录，默认不访问网络路径；
 - `Start.bat`、`Start.sh` 与启动器只监听 `127.0.0.1`，其他设备不可达。
 

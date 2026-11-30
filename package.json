@@ -38,9 +38,7 @@
   "devDependencies": {
     "playwright": "1.55.1",
     "tesseract.js": "^7.0.0",
-    "tesseract.js-core": "^6.1.2"
-  },
-  "dependencies": {
+    "tesseract.js-core": "^6.1.2",
     "alipay-sdk": "^4.14.0"
   }
 }
