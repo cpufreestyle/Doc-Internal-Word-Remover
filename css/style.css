@@ -863,6 +863,9 @@ button.mini {
   gap: 10px;
   font-size: 13px;
 }
+/* 公网部署时整行隐藏「支付服务端口」（同 .scan-live[hidden]：上面的 display:grid
+   会盖掉 [hidden] 的浏览器默认 display:none），补一条显式规则。 */
+.support-body label[hidden] { display: none; }
 .pay-state {
   margin: 0;
   padding: 9px 11px;

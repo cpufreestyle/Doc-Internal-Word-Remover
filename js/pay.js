@@ -62,7 +62,9 @@
       }
       setState('支付已就绪 · ¥' + data.amount + (data.sandbox ? ' · 沙箱环境' : ''), 'ready');
     } catch (e) {
-      setState('未检测到本地支付服务。', 'warn');
+      setState(isPublicHost()
+        ? '演示站未接入支付服务，请到仓库克隆后本地运行。'
+        : '未检测到本地支付服务。', 'warn');
     }
   }
 
