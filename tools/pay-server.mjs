@@ -86,6 +86,8 @@ const config = sandboxApp
     };
 Object.assign(config, {
   port,
+  // 公网部署时把绑定地址改成 0.0.0.0；默认仍只听回环，避免把收款接口直接暴露到公网。
+  bind: env('PAY_BIND', '127.0.0.1'),
   subject: env('PAY_SUBJECT', '文档敏感词批量清除工具 · 支持开发者'),
   amount: normalizeAmount(env('PAY_AMOUNT', '9.90')),
   notifyUrl: env('PAY_NOTIFY_URL'),
@@ -588,13 +590,13 @@ server.on('error', (error) => {
   process.exit(1);
 });
 
-server.listen(config.port, '127.0.0.1', () => {
+server.listen(config.port, config.bind, () => {
   if (!sdk) {
-    console.log(`支付服务已启动（未配置密钥）：http://127.0.0.1:${config.port}`);
+    console.log(`支付服务已启动（未配置密钥）：http://${config.bind}:${config.port}`);
     console.log('沙箱：确认项目根 .alipay-sandbox.json；生产：AIPAY_ENV=production 并在 .env 配置密钥。');
     return;
   }
-  console.log(`支付服务已启动：http://127.0.0.1:${config.port}（${config.mode === 'sandbox' ? '沙箱环境' : '生产环境'}）`);
+  console.log(`支付服务已启动：http://${config.bind}:${config.port}（${config.mode === 'sandbox' ? '沙箱环境' : '生产环境'}）`);
   console.log(`同步回跳：${config.returnUrl}`);
   console.log(config.notifyUrl ? `异步通知：${config.notifyUrl}` : '未配置 PAY_NOTIFY_URL：下单不传 notify_url，由服务端主动查单确认结果。');
   if (config.notifyUrl && !config.sellerId && !config.sellerEmail) {

@@ -37,6 +37,12 @@ check('pay-未配置密钥不崩', server.includes('pay_not_configured'));
 check('pay-凭证不写死在代码里', !/AIPAY_PRIVATE_PKCS_KEY\s*=\s*['\"]MI/.test(server));
 check('pay-凭证不写死在代码里2', !/AIPAY_ALIPAY_PUBLIC_KEY\s*=\s*['\"]MI/.test(server));
 check('pay-不提交 .env', fs.readFileSync(path.join(root, '.gitignore'), 'utf8').includes('.env'));
+check('pay-默认只监听本机', /PAY_BIND/.test(server) && /PAY_BIND', '127\.0\.0\.1'/.test(server),
+  'pay-server 未把默认监听地址锁到 127.0.0.1');
+
+const PAY_JS = fs.readFileSync(path.join(root, 'js', 'pay.js'), 'utf8');
+check('pay-公网部署走同源相对路径', /isPublicHost/.test(PAY_JS) && /return path;/.test(PAY_JS),
+  'pay.js 未实现同源调用');
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();

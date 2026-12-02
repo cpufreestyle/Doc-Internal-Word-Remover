@@ -24,7 +24,18 @@
     try { localStorage.setItem(ORDER_KEY, order); } catch (e) {}
   }
 
+  // 本机运行：网页与支付服务常在不同端口（8080 / 自定义），走绝对地址。
+  // 公网部署：网页与支付服务同源（反向代理把 /api、/pay 转给支付服务），
+  // 此时用相对路径即可，不必为跨域放宽 CSP 的 connect-src。
+  function isPublicHost() {
+    var host = (global.location && global.location.hostname) || '';
+    var proto = (global.location && global.location.protocol) || '';
+    if (proto !== 'http:' && proto !== 'https:') return false;
+    return host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]';
+  }
+
   function payApi(path) {
+    if (isPublicHost()) return path;
     var port = Number(localStorage.getItem('dwr.payPort') || 8080);
     return 'http://127.0.0.1:' + port + path;
   }
@@ -92,6 +103,13 @@
     if (!entry || !card) return;
     entry.hidden = false;
     if (isPro()) entry.textContent = '已支持';
+
+    // 公网部署时支付服务与网页同源，端口由反向代理决定，这里没有端口可填。
+    if (isPublicHost()) {
+      var portLabel = el('payPortLabel');
+      if (portLabel) portLabel.hidden = true;
+      if (portInput) portInput.hidden = true;
+    }
 
     entry.addEventListener('click', function () {
       card.hidden = false;
