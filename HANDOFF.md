@@ -112,17 +112,29 @@ node scan.mjs --dir Z:\ --keywords 内部,秘密,机密,绝密 --depth 999
 
 ## 7. Z 盘扫描状态
 
-Z 盘（`\\tjj\ftp`）敏感词扫描已完成多轮，结果存本机：
+Z 盘（`\\tjj\ftp`）敏感词扫描已完成，最终合并报告已生成（2026-12-04）。
 
-- `D:\workspace\Doc-Internal-Word-Remover\output\Z-scan-20261029-parts2\`（分片结果）
+**最终报告（本机绝对路径）**
+
+- `D:\workspace\Doc-Internal-Word-Remover\output\Z-scan-20261029-final.html`（可交互报告：搜索、违规/合规标记、导入导出判定清单）
+- `D:\workspace\Doc-Internal-Word-Remover\output\Z-scan-20261029-final.csv`（CSV 清单，UTF-8 BOM，可直接用 Excel 打开）
+- `D:\workspace\Doc-Internal-Word-Remover\output\Z-scan-20261029-final.json`（结构化结果）
+- `D:\workspace\Doc-Internal-Word-Remover\output\Z-scan-20261029-final-coverage.json`（覆盖范围与超时目录）
+
+**统计结果**
+
 - 关键词：内部、秘密、机密、绝密
-- **注意**：结果含真实文件路径，禁止提交仓库或上传任何平台
+- 有效扫描分片：1366
+- 命中文档：1012
+- 命中词次数：3352（内部 965 · 秘密 124 · 机密 30 · 绝密 2）
+- 覆盖轮次：8 轮（顺序扫描 + 7 轮拆分补扫），最后一轮无未完成目录
+- **注意**：报告含真实文件路径，仅供本地使用，禁止提交仓库或上传任何平台
 
-已确认命中样本（供交叉核对）：
-- `Z:\五经普\法产\310113产业附表.xlsx`
-- `Z:\局内数据共享\统计培训\2021十月服务业直播培训.pptx`
-- `Z:\应统尽统\2024\经济运行调度和稳增长相关材料0424.docx`
-- `Z:\TJDC\近年工作简报\2022年工作简报\2022年工作简报第48期-"北转型"主要指标现状简析.docx`
+已确认命中样本（交叉核对通过）：
+- `Z:\五经普\法产\310113产业附表.xlsx`（内部）
+- `Z:\局内数据共享\统计培训\2021十月服务业直播培训.pptx`（内部）
+- `Z:\应统尽统\2024\经济运行调度和稳增长相关材料0424.docx`（内部）
+- `Z:\TJDC\近年工作简报\2022年工作简报\2022年工作简报第48期-"北转型"主要指标现状简析.docx`（内部）
 
 ---
 
