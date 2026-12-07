@@ -1,6 +1,6 @@
 # 交接文档 — Doc-Internal-Word-Remover
 
-> **生成于 2026-12-03**，由 michaelqiu 出品。
+> **生成于 2026-12-07**（2026-12-03 初版），由 michaelqiu 出品。
 > 本文件描述项目当前状态、已完成工作与下一步行动，供任意接手者快速恢复。
 
 ---
@@ -20,7 +20,7 @@
 
 | 分支 | 最新 commit | 两端同步 |
 |------|-------------|---------|
-| main | `ecc666b` feat(pay): 支持开发者面板显示金额 | ✅ GitHub = Gitee = 本地 |
+| main | `b561ae0` docs: Z盘最终扫描报告完成 | ✅ GitHub = Gitee = 本地 |
 
 **最近版本历史**（CHANGELOG.md 有详情）
 
@@ -76,25 +76,83 @@ node scan.mjs --dir Z:\ --keywords 内部,秘密,机密,绝密 --depth 999
 
 ---
 
-## 5. 支付宝接入现状 🔴 待完成
+## 5. 支付宝接入现状 🔴 账号风控阻塞
 
-### 已完成
-- 支付宝开放平台应用已创建并上线，AppID：`2021007124675060`
+### 5.1 工程侧：已完成
+
+- 支付宝开放平台应用已创建并上线，AppID：`2021007124675060`（应用名「文档密级词清理」）
 - `tools/pay-server.mjs`：完整的本地支付服务（下单 / 查单 / 异步通知验签 / 退款 / 关单）
 - `tools/test-pay.mjs`：14 项测试，沙箱配置下本地全通过
-- 公网演示站已上线，可用于签约材料证明
-- 签约材料截图已存：`output/签约材料/`（首页 / 商品页 / 支付页）
+- 公网演示站已上线：<https://cpufreestyle.github.io/Doc-Internal-Word-Remover/>
+- 签约材料截图已存：`output/签约材料/`（首页 / 商品页 / 支付宝收银台 ¥9.90，1440×900）
 
-### 卡点：商家签约需要营业执照
-支付宝"电脑网站支付"要求账号是**商家身份**（个体工商户或企业）。用户当前账号为个人账号（邱明，手机尾号 68）。
+### 5.2 签约流程进展（2026-12-07，通过 alipay-aipay Skill 推进）
 
-**解决路径**
-1. 用支付宝 App 把账号升级为个体工商户（有营业执照就行，用户已有上海贝集影视文化有限公司的执照）
-2. 完成商家签约
-3. 签约生效后启动本地支付服务，完成一笔 ¥9.90 实际支付
-4. 把支付宝交易号填进 PAYATHON 2026 作品表单，12.09 截止
+| 步骤 | 状态 | 事实 |
+|---|---|---|
+| CLI 环境准备 | ✅ READY | Windows 分流 READY，jq / Git Bash / alipay-cli 就绪 |
+| 经营类目匹配 | ✅ 已确认 | 从支付宝 217 个类目中匹配为「在线工具」`A0003_B0112`，无需特殊资质 |
+| 登录授权 | ✅ 通过 | scope `app:all,fast_instant_trade_pay:write` + MCC 授权有效性校验均通过 |
+| 三分支只读发现 | ✅ 完成 | 签约 `NOT_SIGNED`；服务市场 `NOT_APPLICABLE`；应用 `ON_LINE` 可复用 |
+| 截图材料上传 | ✅ 成功 | 首页 / 商品页 / 支付页 三张均已上传并取得引用 |
+| **签约提交** | 🔴 **失败** | 错误码 `AE05110000001427`：当前账号存在操作行为风险 |
+| 应用分支 | 🟡 待用户确认 | 等回复复用 AppID `2021007124675060` |
 
-### 凭证位置（本机保留，不上传仓库）
+**签约失败原始信息**（脱敏）
+
+```
+错误码：AE05110000001427
+错误信息：当前操作存在风险
+【签约失败】当前账号存在操作行为风险，请使用当前账号登录支付宝APP"商家安全服务"自助解限。
+```
+
+材料本身未被否——三张截图上传成功，接口明确是**账号级风控**，与材料、类目、截图内容无关。
+
+### 5.3 卡点与解法
+
+**卡点**：支付宝账号被判定存在操作行为风险，需要本人自助解限。
+
+**用户操作**
+1. 用支付宝 App 打开「商家安全服务」，按提示自助解限（通常需人脸验证 + 确认近期操作）
+2. 解限后回复 Agent
+
+**Agent 后续动作（按序）**
+1. 重跑 `sign`（截图引用与材料已备好，无需重新采集）
+2. 应用分支：回复复用 AppID `2021007124675060` 即可跳过新建
+3. 签约生效后完成一笔 ¥9.90 真实支付，取支付宝交易号
+4. 交易号填入 PAYATHON 2026 作品表单（12.09 截止）
+
+### 5.4 常用命令（Skill 路径已固定）
+
+```powershell
+$SKILL = 'C:\Users\michael\.agents\skills\alipay-aipay'
+$SESS  = '01a0f1a1-2025-74e0-822f-9d17f4de6356'
+$RUN   = '36f1cdcc-0a38-40ab-83d4-8ce3071ca3f1'
+
+# 类目匹配
+node "$SKILL\references\normal\scripts\runtime.mjs" mcc resolve-plan --query "<经营描述>" --product-type webpay --root-intent onboarding_only --input-id "<消息ID>" --agent-platform Codex --session-id $SESS --windows-route READY
+
+# 签约提交（三张截图引用）
+node "$SKILL\references\normal\scripts\runtime.mjs" sign --product webpay --sales-code I1080300001000041203 --mcc-code A0003_B0112 --mcc-context-receipt "<回执>" --picurl1 "<首页>" --picurl2 "<商品页>" --picurl3 "<支付页>" --telemetry-run-id $RUN --telemetry-history-count N --agent-platform Codex --session-id $SESS --windows-route READY
+```
+
+> ⚠️ 注意：`mcc resolve-plan` 必须带 `--input-id`，否则评审状态无法绑定会报
+> `MCC_MATCH_ERROR=AGENT_REVIEW_STATE_INVALID`。`--windows-route READY` 也必须显式带上。
+
+### 5.5 已知的环境坑（已踩过）
+
+- **CLI 授权 12-02 过期**，需重新走 `auth init` → `auth open` → `auth wait`，链接有效期 10 分钟
+- **11-30 遗留的损坏类目评审缓存**会导致 `AGENT_REVIEW_STATE_INVALID`，
+  删除 `~\.cache\alipay-aipay-new\mcc-query-tree\<runId>.*.agent-reviews.json` 后重跑即可
+- **sales-code 与产品码不同**：签约用 `I1080300001000041203`，
+  `I1080300001000041203` 是产品码，写错会导致上下文校验失败
+- **回执必须程序化传递**：`MCC_CONTEXT_RECEIPT` 长达 500 字符，手工复制极易出错，
+  建议从上一次输出文件用脚本提取后再拼进命令
+- **ego 浏览器登录态已过期**，且登录页持续刷新导致 `Page.captureScreenshot` 一直超时；
+  支付宝侧操作优先走 CLI 而不是浏览器
+
+### 5.6 凭证位置（本机保留，不上传仓库）
+
 - 沙箱配置：`D:\workspace\Doc-Internal-Word-Remover\.alipay-sandbox.json`
 - 生产密钥：`D:\workspace\Doc-Internal-Word-Remover\.env`（待签约完成后填写）
 
@@ -142,9 +200,10 @@ Z 盘（`\\tjj\ftp`）敏感词扫描已完成，最终合并报告已生成（2
 
 | 问题 | 状态 | 说明 |
 |------|------|------|
-| 支付宝商家签约 | 🔴 阻塞支付 | 需要用户手动升级账号为个体工商户 |
+| 支付宝商家签约 | 🔴 阻塞支付 | 账号风控 `AE05110000001427`，需在支付宝 APP「商家安全服务」自助解限 |
+| 支付宝应用分支 | 🟡 待确认 | 等用户回复复用 AppID `2021007124675060` |
 | PAYATHON 作品提交 | 🟡 等支付 | 表单已填，等真实交易号 |
-| Z 盘扫描最终合并报告 | 🟡 可选 | 多轮分片结果待合并成一份 HTML+CSV |
+| Z 盘扫描最终合并报告 | ✅ 已完成 | 见第 7 节，1012 个命中文档 |
 
 ---
 
