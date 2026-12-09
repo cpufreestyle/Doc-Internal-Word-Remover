@@ -98,3 +98,6 @@ tools/zdiag.py
 /.alipay-sandbox.*
 # 本地支付订单记录
 /.pay-data/
+
+# 浏览器自动化工作区（含页面快照、令牌文本与二维码，不入库）
+/.ego-payathon/

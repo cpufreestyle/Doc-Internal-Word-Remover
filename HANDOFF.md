@@ -206,7 +206,36 @@ node "$SKILL\references\normal\scripts\runtime.mjs" sign --product webpay --sale
 - 参赛页面：<https://aipay.alipay.com/community/events/payathon-2026>
 - 作品页：<https://aipay.alipay.com/community/events/payathon-2026/me/works/new>
 - **作品截止：2026-12-09**
-- 状态：表单已填写完毕，等待一笔真实支付宝交易号填入后提交
+- 状态：✅ **已提交**（2026-12-08）。作品列表显示「文档敏感词清除工具 · Vibe Pay 赛道 · 已生效」，
+  交易号 `202612082200（报名手机号，已脱敏）01057`，收款账号 `（报名邮箱，已脱敏）`，
+  作品图标用 `assets/app-icon.png`（裁成方形后上传），作品图片为教学视频封面，附件为评审材料 ZIP
+- ⚠️ **存在两件同名作品**（`HKWI_27a9dbcf…` 与 `HKWI_c727fb2…`）：脚本提交时页面反复重连，
+  首次提交其实已被服务端受理，我又提交了一次。平台**没有删除入口**
+  （作品列表、详情页、编辑页、参赛概览全都没有删除/撤回操作，只有「修改内容 → 重新提交」，
+  且每次修改会生成一条新记录），因此两件都已生效且都通过了接入凭证核验，
+  内容一致且完整，不影响评审，只是占用了 2 个名额（每赛道限 10 件）。
+  如需下架其中一件，只能走参赛概览页的官方群 / 申请与反馈通道人工处理。
+- 作品形态：**桌面应用**（作品分类与作品类型均为桌面应用，平台 Windows + Linux，
+  应用下载地址用 GitHub Release v4.98.4 的 zip；图标、演示封面、评审材料 ZIP 均已上传）
+- 收款走**爱猹收（观猹，支付宝 Vibe Pay 合作平台）**，绕开开放平台签约风控与网站 ICP 备案：
+  - 应用 `app_01m97w88s6gaqw970zvad7vfr5`，商品「专业版」，一次性买断 ¥9.90
+  - 沙箱闭环已验证：`access` → `purchase_required` → 模拟支付 → `access` 返回 `granted`
+  - **正式环境已开通（2026-12-08）**：`activation.state=activated`，正式商品
+    `sku_01m97xds3r4p7rdqcyk9ckt7h3` 状态 `active`，档位一次性买断 ¥9.90（永久），
+    正式权益 `ent_01m97xds3rdf5q63twj5r5g043`，live 服务端 Key `key_01m99qee8fsn9x52xbks1vq5yv`
+  - 购买入口由运行时接口下发（`GET /api/access` → `purchase_required` + `purchase.url`/`qr_code_url`），
+    链接会轮换，失效时重新取；**收款方不能购买自己的商品**，需用另一个买家支付宝账号付款
+  - ⚠️ 沙箱与正式的权益 ID、API Key 不同，`.env` 中必须是正式值，否则报 `404 entitlement_not_found`
+  - ✅ **2026-12-08 买家已付款**：本机 `/api/access` 返回 `granted`（永久买断），
+    平台不再签发购买入口（这是「获取购买入口失败」的原因，不是故障）
+  - 待办：取支付宝交易号（支付宝账单详情，或「即刻收」管理小程序商户侧交易记录）填入作品表单
+  - ✅ **桌面端已接上权益服务**：`js/pay.js` 改为按后端类型分流，
+    优先用 `entitlement-server`（8090，`/api/access` + `/api/purchase`），
+    回退到 `pay-server`（8080，即刻收直连 `/api/pay` + `/api/query`）；
+    此前前端只认 pay-server，实际收款的权益服务没被接上，本轮补齐
+  - 代码：`tools/watcha-pay.mjs`（控制台 + 运行时客户端）、`tools/entitlement-server.mjs`
+    （本地权益闸门），文档 `docs/爱猹收接入.md`，测试 `test-watcha.mjs`（已接入 `npm test`）
+- 另一路：即刻收独立接入留资已提交（登记编号 MIA20261207085453AA316CF1，官方 3 个工作日内评估）
 
 ---
 
@@ -244,8 +273,9 @@ Z 盘（`\\tjj\ftp`）敏感词扫描已完成，最终合并报告已生成（2
 |------|------|------|
 | 支付宝商家签约 | 🔴 阻塞支付 | 账号风控 `AE05110000001427`，需在支付宝 APP「商家安全服务」自助解限 |
 | 支付宝应用分支 | 🟡 待确认 | 等用户回复复用 AppID `2021007124675060` |
-| PAYATHON 作品提交 | 🟡 等支付 | 表单已填，等真实交易号 |
+| PAYATHON 作品提交 | ✅ 已完成 | 作品「文档敏感词清除工具」已提交并生效（Vibe Pay 赛道） |
 | Z 盘扫描最终合并报告 | ✅ 已完成 | 见第 7 节，1012 个命中文档 |
+| 即刻收直连改造 | ✅ 代码完成 | `tools/pay-server.mjs` / `js/pay.js` 已切到 `alipay.aipay.nowpaydirect.*`；生产启用只差在「即刻收」小程序配商品并填 `AIPAY_OUT_PRODUCT_ID`（当前 `charge.query` 返回 `NOT_CONFIGURED`） |
 
 ---
 
@@ -253,6 +283,8 @@ Z 盘（`\\tjj\ftp`）敏感词扫描已完成，最终合并报告已生成（2
 
 - **前端**：纯原生 HTML / CSS / JS，无构建工具，零运行时依赖
 - **扫描核心**：Node.js ESM，处理 OOXML (docx/xlsx/pptx) 和纯文本
-- **支付服务**：Node.js + `alipay-sdk@4.14.0`（devDependency，不打包进工具）
+- **支付服务**：Node.js + `alipay-sdk@4.14.0`（devDependency，不打包进工具）；
+  收款走支付宝「即刻收」直连（`alipay.aipay.nowpaydirect.*`），商品与档位在支付宝侧配置，
+  应用不传价格；另有爱猹收（观猹）平台路线，见 `docs/爱猹收接入.md`
 - **测试**：自研轻量 runner（`test/runner.mjs`）+ Playwright（浏览器冒烟）
 - **CI/CD**：GitHub Actions（`release.yml`），每次发版自动跑 Node 测试 + 浏览器冒烟

@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * pay-server.mjs —— 支付宝 AI 网页应用收款服务（可选组件）
+ * pay-server.mjs —— 支付宝「即刻收直连」收款服务（可选组件）
  *
- *   POST /api/pay              alipay.trade.page.pay，返回 { order, paymentHtml }
- *   GET  /api/query?order=     alipay.trade.query，服务端确认支付结果
- *   POST /api/notify           异步通知：验签、字段校验、幂等，返回 success / fail
- *   GET  /pay/return           同步回跳结果页（只展示，结果以服务端查询为准）
- *   POST /api/refund           alipay.trade.refund（管理接口）
- *   POST /api/refund/query     alipay.trade.fastpay.refund.query（管理接口）
- *   POST /api/close            alipay.trade.close（管理接口）
+ *   POST /api/pay              alipay.aipay.nowpaydirect.purchase.create，返回 { order, purchaseUrl }
+ *   GET  /api/query?order=     alipay.aipay.nowpaydirect.purchase.query，确认购买结果与交易号
+ *   GET  /api/access           alipay.aipay.nowpaydirect.purchase.consult，查询买断权益与购买入口
+ *   GET  /pay/return           购买回跳结果页（只展示，结果以服务端查询为准）
  *   GET  /api/status           服务状态
+ *
+ * 与开放平台网页支付的区别：
+ *   即刻收直连的商品、档位与价格都在支付宝「即刻收」管理小程序里配置，
+ *   应用不传价格。购买入口由接口按需签发，链接会轮换，不能自行拼接或解析。
+ *   支付结果以 purchase.query 为准，回跳只表示页面返回。
  *
  * 配置来源：
  *   默认读取项目根 .alipay-sandbox.json（沙箱）；设置 AIPAY_ENV=production 后改读 .env / 环境变量。
@@ -26,12 +28,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SANDBOX_GATEWAY = 'https://openapi-sandbox.dl.alipaydev.com/gateway.do';
 const PRODUCTION_GATEWAY = 'https://openapi.alipay.com/gateway.do';
 const ORDER_PATTERN = /^DWR[A-Z0-9]{10,40}$/;
-const REQUEST_NO_PATTERN = /^R[A-Z0-9]{10,60}$/;
-const MAX_BODY = 64 * 1024;
-// 订单有效期：传给支付宝 timeout_express；买家一直没进收银台（支付宝侧查不到交易）的订单，
-// 超过有效期再加 5 分钟宽限后在本地关闭，避免永远停在 PENDING_PAYMENT。
-const ORDER_TIMEOUT_MIN = 30;
-const LOCAL_EXPIRE_MS = (ORDER_TIMEOUT_MIN + 5) * 60 * 1000;
+// 购买入口的有效期由支付宝决定；本地只保留最长的对账窗口，
+// 超过后仍可查询 purchase.query，但不再无限期保留待支付状态。
+const PURCHASE_LINK_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 function readEnvFile() {
   const envPath = path.join(root, '.env');
@@ -57,9 +56,7 @@ function readSandboxFile() {
     return {
       appId: String(app.appId),
       privateKey: String(app.appPrivatePkcsKey),
-      alipayPublicKey: String(app.alipayPublicKey),
-      sellerId: String(app.pid || ''),
-      sellerEmail: ''
+      alipayPublicKey: String(app.alipayPublicKey)
     };
   } catch {
     return null;
@@ -80,8 +77,6 @@ const config = sandboxApp
       appId: env('AIPAY_APP_ID'),
       privateKey: env('AIPAY_PRIVATE_PKCS_KEY'),
       alipayPublicKey: env('AIPAY_ALIPAY_PUBLIC_KEY'),
-      sellerId: env('AIPAY_SELLER_ID'),
-      sellerEmail: env('AIPAY_SELLER_EMAIL'),
       gateway: env('AIPAY_GATEWAY', PRODUCTION_GATEWAY).replace(/\?.*$/, '')
     };
 Object.assign(config, {
@@ -89,10 +84,13 @@ Object.assign(config, {
   // 公网部署时把绑定地址改成 0.0.0.0；默认仍只听回环，避免把收款接口直接暴露到公网。
   bind: env('PAY_BIND', '127.0.0.1'),
   subject: env('PAY_SUBJECT', '文档敏感词批量清除工具 · 支持开发者'),
-  amount: normalizeAmount(env('PAY_AMOUNT', '9.90')),
-  notifyUrl: env('PAY_NOTIFY_URL'),
-  returnUrl: env('PAY_RETURN_URL') || `${publicBase}/pay/return`,
-  adminToken: env('PAY_ADMIN_TOKEN')
+  // 即刻收直连的外部商品标识（在支付宝「即刻收」管理小程序商品详情页复制）。
+  outProductId: env('AIPAY_OUT_PRODUCT_ID'),
+  // 权益受益人标识：与本机安装标识绑定，稳定且唯一，不能用付款账号。
+  buyerId: env('AIPAY_EXTERNAL_BUYER_ID'),
+  // 可选：锁定购买档位；不传则由用户在支付宝托管页自行选择。
+  skuId: env('AIPAY_SKU_ID'),
+  returnUrl: env('PAY_RETURN_URL') || `${publicBase}/pay/return`
 });
 
 function normalizeAmount(value) {
@@ -108,12 +106,8 @@ function toCents(value) {
   return BigInt(yuan) * 100n + BigInt(fen);
 }
 
-function fromCents(cents) {
-  return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
-}
-
 function configured() {
-  return !!(config.appId && config.privateKey && config.alipayPublicKey && config.amount);
+  return !!(config.appId && config.privateKey && config.alipayPublicKey && config.outProductId && config.buyerId);
 }
 
 function detectKeyType(key) {
@@ -151,9 +145,9 @@ const storePath = path.join(dataDir, `orders-${config.mode}.json`);
 function loadStore() {
   try {
     const saved = JSON.parse(fs.readFileSync(storePath, 'utf8'));
-    return { orders: saved.orders || {}, notifyIds: saved.notifyIds || {} };
+    return { orders: saved.orders || {}, purchaseEntries: saved.purchaseEntries || {} };
   } catch {
-    return { orders: {}, notifyIds: {} };
+    return { orders: {}, purchaseEntries: {} };
   }
 }
 
@@ -174,6 +168,29 @@ function newOrderNo() {
     crypto.randomBytes(4).toString('hex').toUpperCase();
 }
 
+// 购买入口复用：同一个受益人用同一个幂等请求号，入口在有效期内保持不变，
+// 这样打印出来的二维码/链接可以长期使用；只有入口失效后才换新请求号重建。
+function purchaseEntryFor(buyerId) {
+  const existing = store.purchaseEntries[buyerId];
+  if (existing && existing.purchaseUrl) {
+    const expired = existing.expireTime
+      ? Date.now() > Date.parse(existing.expireTime.replace(/-/g, '/'))
+      : Date.now() - Date.parse(existing.createdAt) > PURCHASE_LINK_MAX_AGE_MS;
+    if (!expired) return existing;
+  }
+  const entry = {
+    outRequestNo: newOrderNo(),
+    buyerId,
+    purchaseUrl: '',
+    purchaseQrCode: '',
+    expireTime: '',
+    createdAt: new Date().toISOString()
+  };
+  store.purchaseEntries[buyerId] = entry;
+  saveStore();
+  return entry;
+}
+
 function markPaid(order, tradeNo, source) {
   if (order.status === 'PAID') return;
   order.status = 'PAID';
@@ -184,40 +201,42 @@ function markPaid(order, tradeNo, source) {
   console.log(`[pay] 订单已确认支付 order=${order.outTradeNo} via=${source}`);
 }
 
-const TRADE_STATE = {
-  TRADE_SUCCESS: 'PAID',
-  TRADE_FINISHED: 'PAID',
-  WAIT_BUYER_PAY: 'PENDING_PAYMENT',
-  TRADE_CLOSED: 'CLOSED'
+// purchase.query 的 purchase_status 只有三种取值：
+//   SUCCESS  购买成功；WAIT_PAY 等待付款；UNKNOWN 参数不全、无法确认。
+const PURCHASE_STATE = {
+  SUCCESS: 'PAID',
+  WAIT_PAY: 'PENDING_PAYMENT',
+  UNKNOWN: 'UNKNOWN'
 };
 
 async function queryTrade(order) {
-  const result = await sdk.exec('alipay.trade.query', {
-    bizContent: { out_trade_no: order.outTradeNo }
+  const result = await sdk.exec('alipay.aipay.nowpaydirect.purchase.query', {
+    bizContent: {
+      out_product_id: order.outProductId,
+      external_buyer_id: order.buyerId,
+      out_request_no: order.outRequestNo
+    }
   }, { validateSign: true });
   if (result.code !== '10000') {
-    const expired = Date.now() - Date.parse(order.createdAt) > LOCAL_EXPIRE_MS;
-    if (result.sub_code === 'ACQ.TRADE_NOT_EXIST' && order.status === 'PENDING_PAYMENT' && expired) {
-      order.status = 'CLOSED';
+    // 参数不全或查不到订单时不能判定支付失败，保持本地状态等待下次补偿。
+    console.warn(`[pay] 查单未确认 order=${order.outTradeNo} code=${result.code} sub=${result.sub_code || '-'}`);
+    return { state: order.status, tradeStatus: '', code: result.code, subCode: result.sub_code || '' };
+  }
+  const state = PURCHASE_STATE[result.purchase_status] || 'UNKNOWN';
+  if (state === 'PAID') {
+    markPaid(order, result.trade_no, 'query');
+  } else if (state === 'PENDING_PAYMENT') {
+    const expired = Date.now() - Date.parse(order.createdAt) > PURCHASE_LINK_MAX_AGE_MS;
+    if (expired && order.status === 'PENDING_PAYMENT') {
+      order.status = 'EXPIRED';
       order.closedBy = 'local_expire';
       saveStore();
     }
-    return { state: order.status, tradeStatus: '', code: result.code, subCode: result.sub_code || '' };
-  }
-  if (result.out_trade_no !== order.outTradeNo || normalizeAmount(result.total_amount) !== order.amount) {
-    console.warn(`[pay] 查单结果与本地订单不一致 order=${order.outTradeNo}`);
-    return { state: 'UNKNOWN', tradeStatus: result.trade_status || '', code: result.code, subCode: 'LOCAL_MISMATCH' };
-  }
-  const state = TRADE_STATE[result.trade_status] || 'UNKNOWN';
-  if (state === 'PAID') {
-    markPaid(order, result.trade_no, 'query');
-  } else if (state === 'CLOSED' && order.status === 'PENDING_PAYMENT') {
-    order.status = 'CLOSED';
-    saveStore();
   }
   return {
     state: order.status === 'PAID' ? 'PAID' : state,
-    tradeStatus: result.trade_status || '',
+    tradeStatus: result.purchase_status || '',
+    tradeNo: result.trade_no || '',
     code: result.code,
     subCode: ''
   };
@@ -237,166 +256,31 @@ async function reconcilePending() {
   }
 }
 
-function refundedCents(order, exceptRequestNo = '') {
-  let total = 0n;
-  for (const [requestNo, refund] of Object.entries(order.refunds || {})) {
-    if (requestNo === exceptRequestNo || refund.status === 'FAILED') continue;
-    total += toCents(refund.amount) || 0n;
-  }
-  return total;
-}
-
-async function refundTrade(order, form) {
-  order.refunds = order.refunds || {};
-  let requestNo = String(form.out_request_no || '').trim();
-  let refund;
-  if (requestNo) {
-    if (!REQUEST_NO_PATTERN.test(requestNo) || !order.refunds[requestNo]) {
-      return { status: 400, body: { error: 'unknown_out_request_no' } };
+// 买断商品的访问决策：ALLOW 放行、PURCHASE_REQUIRED 引导购买、DENY 不放行。
+// 支付结果一律以 purchase.query 为准，回跳参数不作为成功依据。
+async function consultPurchase(order) {
+  const result = await sdk.exec('alipay.aipay.nowpaydirect.purchase.consult', {
+    bizContent: {
+      out_product_id: order.outProductId,
+      external_buyer_id: order.buyerId,
+      callback_url: config.returnUrl
     }
-    refund = order.refunds[requestNo];
-    if (refund.status === 'SUCCESS' || refund.status === 'FAILED') {
-      return { status: 200, body: { order: order.outTradeNo, out_request_no: requestNo, refund_status: refund.status } };
-    }
-  } else {
-    const amount = normalizeAmount(form.amount || order.amount);
-    if (amount === null || toCents(amount) <= 0n) return { status: 400, body: { error: 'invalid_amount' } };
-    if (refundedCents(order) + toCents(amount) > toCents(order.amount)) {
-      return { status: 400, body: { error: 'refund_exceeds_paid_amount' } };
-    }
-    requestNo = `R${order.outTradeNo.slice(3)}${String(Object.keys(order.refunds).length + 1).padStart(2, '0')}`;
-    refund = {
-      amount,
-      reason: String(form.reason || '用户申请退款').slice(0, 80),
-      status: 'PROCESSING',
-      createdAt: new Date().toISOString()
-    };
-    order.refunds[requestNo] = refund;
-    saveStore();
-  }
-
-  try {
-    const result = await sdk.exec('alipay.trade.refund', {
-      bizContent: {
-        out_trade_no: order.outTradeNo,
-        refund_amount: refund.amount,
-        refund_reason: refund.reason,
-        out_request_no: requestNo
-      }
-    }, { validateSign: true });
-    if (result.code === '10000') {
-      refund.status = result.fund_change === 'Y' ? 'SUCCESS' : 'PROCESSING';
-    } else if (result.code === '20000') {
-      refund.status = 'PROCESSING';
-    } else {
-      refund.status = 'FAILED';
-      refund.subCode = result.sub_code || '';
-    }
-  } catch {
-    refund.status = 'PROCESSING';
-  }
-  saveStore();
-  return {
-    status: 200,
-    body: {
-      order: order.outTradeNo,
-      out_request_no: requestNo,
-      refund_amount: refund.amount,
-      refund_status: refund.status,
-      sub_code: refund.subCode || '',
-      hint: refund.status === 'PROCESSING' ? '结果待确认：10 秒后用同一 out_request_no 调用 /api/refund/query' : ''
-    }
-  };
-}
-
-async function queryRefund(order, requestNo) {
-  const refund = (order.refunds || {})[requestNo];
-  if (!refund) return { status: 404, body: { error: 'refund_not_found' } };
-  const result = await sdk.exec('alipay.trade.fastpay.refund.query', {
-    bizContent: { out_trade_no: order.outTradeNo, out_request_no: requestNo }
   }, { validateSign: true });
-  if (result.code === '10000' && result.refund_status === 'REFUND_SUCCESS') {
-    refund.status = 'SUCCESS';
-    saveStore();
+  if (result.code !== '10000') {
+    return { decision: 'UNKNOWN', reasonCode: result.sub_code || '', code: result.code, chargingOptions: [] };
   }
   return {
-    status: 200,
-    body: {
-      order: order.outTradeNo,
-      out_request_no: requestNo,
-      refund_status: refund.status,
-      alipay_refund_status: result.refund_status || '',
-      code: result.code
-    }
+    decision: result.decision || 'UNKNOWN',
+    reasonCode: result.reason_code || '',
+    capabilityStatus: result.capability_status || '',
+    productName: result.product_name || '',
+    purchaseUrl: result.purchase_url || '',
+    purchaseQrCode: result.purchase_qr_code || '',
+    chargingOptions: result.charging_options || [],
+    validFrom: result.valid_from || '',
+    validUntil: result.valid_until || '',
+    code: result.code
   };
-}
-
-async function closeTrade(order) {
-  if (order.status === 'PAID') return { status: 409, body: { error: 'order_already_paid' } };
-  const latest = await queryTrade(order);
-  if (latest.state === 'PAID') return { status: 409, body: { error: 'order_already_paid' } };
-  if (latest.state === 'CLOSED') return { status: 200, body: { order: order.outTradeNo, state: 'CLOSED' } };
-  const result = await sdk.exec('alipay.trade.close', {
-    bizContent: { out_trade_no: order.outTradeNo }
-  }, { validateSign: true });
-  if (result.code === '10000' || result.sub_code === 'ACQ.TRADE_NOT_EXIST') {
-    order.status = 'CLOSED';
-    saveStore();
-    return { status: 200, body: { order: order.outTradeNo, state: 'CLOSED' } };
-  }
-  return { status: 502, body: { order: order.outTradeNo, state: order.status, code: result.code, sub_code: result.sub_code || '' } };
-}
-
-function isPaidNotification(params) {
-  const paid = params.trade_status === 'TRADE_SUCCESS' || params.trade_status === 'TRADE_FINISHED';
-  return paid && !params.out_biz_no && !params.gmt_refund && !params.refund_fee;
-}
-
-function sellerMatches(params) {
-  if (config.sellerId && params.seller_id === config.sellerId) return true;
-  if (config.sellerEmail && params.seller_email === config.sellerEmail) return true;
-  return false;
-}
-
-function plain(res, text) {
-  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end(text);
-}
-
-function notifyFail(res, reason, params) {
-  console.warn(`[pay] 异步通知拒绝：${reason} order=${params.out_trade_no || '-'} notify=${params.notify_id || '-'}`);
-  return plain(res, 'fail');
-}
-
-async function handleNotify(req, res) {
-  let params;
-  try {
-    params = await readForm(req);
-  } catch {
-    return plain(res, 'fail');
-  }
-  try {
-    if (!sdk || params.app_id !== config.appId) return notifyFail(res, 'app_id 不匹配', params);
-    if (!sdk.checkNotifySignV2(params)) return notifyFail(res, '验签失败', params);
-    const order = store.orders[params.out_trade_no];
-    if (!order) return notifyFail(res, '本地订单不存在', params);
-    if (normalizeAmount(params.total_amount) !== order.amount) return notifyFail(res, '金额不一致', params);
-    if (!sellerMatches(params)) return notifyFail(res, '收款方不一致', params);
-
-    const eventKey = params.notify_id || `${params.trade_no}:${params.trade_status}:${params.gmt_refund || ''}`;
-    if (store.notifyIds[eventKey]) return plain(res, 'success');
-
-    if (isPaidNotification(params)) {
-      markPaid(order, params.trade_no, 'notify');
-    } else if (params.trade_status === 'TRADE_CLOSED' && order.status === 'PENDING_PAYMENT') {
-      order.status = 'CLOSED';
-    }
-    store.notifyIds[eventKey] = new Date().toISOString();
-    saveStore();
-    return plain(res, 'success');
-  } catch {
-    return notifyFail(res, '处理异常', params);
-  }
 }
 
 function json(res, status, body, extraHeaders = {}) {
@@ -409,28 +293,6 @@ function json(res, status, body, extraHeaders = {}) {
 }
 
 const PUBLIC_CORS = { 'Access-Control-Allow-Origin': '*' };
-
-async function readForm(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > MAX_BODY) throw new Error('body_too_large');
-    chunks.push(chunk);
-  }
-  return Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')).entries());
-}
-
-function adminAllowed(req) {
-  const marker = String(req.headers['x-pay-admin'] || '');
-  if (!marker) return false;
-  if (config.adminToken) {
-    const given = Buffer.from(marker);
-    const expected = Buffer.from(config.adminToken);
-    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
-  }
-  return config.mode === 'sandbox';
-}
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -495,7 +357,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         configured: !!sdk,
         sandbox: config.mode === 'sandbox',
-        amount: config.amount,
+        productId: config.outProductId || null,
         subject: config.subject
       }, PUBLIC_CORS);
     }
@@ -503,29 +365,51 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/pay') {
       if (!sdk) return notReady(res);
       const outTradeNo = newOrderNo();
-      store.orders[outTradeNo] = {
+      const order = {
         outTradeNo,
-        amount: config.amount,
-        subject: config.subject,
+        outRequestNo: '',
+        outProductId: config.outProductId,
+        buyerId: config.buyerId,
         status: 'PENDING_PAYMENT',
         tradeNo: '',
-        createdAt: new Date().toISOString(),
-        refunds: {}
+        createdAt: new Date().toISOString()
       };
-      saveStore();
-      const requestOptions = {
-        returnUrl: config.returnUrl,
-        bizContent: {
-          out_trade_no: outTradeNo,
-          total_amount: config.amount,
-          subject: config.subject,
-          product_code: 'FAST_INSTANT_TRADE_PAY',
-          timeout_express: `${ORDER_TIMEOUT_MIN}m`
+      const entry = purchaseEntryFor(config.buyerId);
+      order.outRequestNo = entry.outRequestNo;
+
+      if (!entry.purchaseUrl) {
+        const bizContent = {
+          out_request_no: entry.outRequestNo,
+          out_product_id: order.outProductId,
+          external_buyer_id: order.buyerId
+        };
+        if (config.skuId) bizContent.sku_id = config.skuId;
+        if (config.returnUrl) bizContent.callback_url = config.returnUrl;
+        const result = await sdk.exec('alipay.aipay.nowpaydirect.purchase.create', { bizContent }, { validateSign: true });
+        if (result.code !== '10000' || !result.purchase_url) {
+          console.warn(`[pay] 创建购买入口失败 order=${outTradeNo} code=${result.code} sub=${result.sub_code || '-'}`);
+          delete store.purchaseEntries[config.buyerId];
+          saveStore();
+          return json(res, 502, {
+            error: 'purchase_create_failed',
+            code: result.code,
+            sub_code: result.sub_code || '',
+            message: '支付宝未能签发购买入口，请稍后重试。'
+          }, PUBLIC_CORS);
         }
-      };
-      if (config.notifyUrl) requestOptions.notifyUrl = config.notifyUrl;
-      const paymentHtml = sdk.pageExec('alipay.trade.page.pay', 'POST', requestOptions);
-      return json(res, 200, { order: outTradeNo, amount: config.amount, paymentHtml }, PUBLIC_CORS);
+        entry.purchaseUrl = result.purchase_url;
+        entry.purchaseQrCode = result.purchase_qr_code || '';
+        entry.expireTime = result.expire_time || '';
+        saveStore();
+      }
+      store.orders[outTradeNo] = order;
+      saveStore();
+      return json(res, 200, {
+        order: outTradeNo,
+        purchaseUrl: entry.purchaseUrl,
+        purchaseQrCode: entry.purchaseQrCode,
+        expireTime: entry.expireTime
+      }, PUBLIC_CORS);
     }
 
     if (req.method === 'GET' && url.pathname === '/api/query') {
@@ -534,44 +418,45 @@ const server = http.createServer(async (req, res) => {
       const order = ORDER_PATTERN.test(orderNo) ? store.orders[orderNo] : null;
       if (!order) return json(res, 404, { error: 'order_not_found' }, PUBLIC_CORS);
       try {
-        const latest = order.status === 'PAID' ? { state: 'PAID', tradeStatus: 'TRADE_SUCCESS' } : await queryTrade(order);
+        const latest = order.status === 'PAID'
+          ? { state: 'PAID', tradeStatus: 'SUCCESS', tradeNo: order.tradeNo }
+          : await queryTrade(order);
         return json(res, 200, {
           order: order.outTradeNo,
           state: latest.state,
           trade_status: latest.tradeStatus,
-          total_amount: order.amount
+          trade_no: latest.tradeNo || order.tradeNo || ''
         }, PUBLIC_CORS);
       } catch {
         return json(res, 200, { order: order.outTradeNo, state: order.status === 'PAID' ? 'PAID' : 'UNKNOWN', trade_status: '' }, PUBLIC_CORS);
       }
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/notify') {
-      return handleNotify(req, res);
+    if (req.method === 'GET' && url.pathname === '/api/access') {
+      if (!sdk) return notReady(res);
+      const orderNo = String(url.searchParams.get('order') || '').trim();
+      const order = ORDER_PATTERN.test(orderNo) ? store.orders[orderNo] : null;
+      const target = order || {
+        outProductId: config.outProductId,
+        buyerId: config.buyerId
+      };
+      const consult = await consultPurchase(target);
+      return json(res, 200, {
+        order: order ? order.outTradeNo : '',
+        decision: consult.decision,
+        reason_code: consult.reasonCode,
+        capability_status: consult.capabilityStatus || '',
+        purchase_url: consult.purchaseUrl || '',
+        purchase_qr_code: consult.purchaseQrCode || '',
+        charging_options: consult.chargingOptions,
+        valid_from: consult.validFrom || '',
+        valid_until: consult.validUntil || ''
+      }, PUBLIC_CORS);
     }
 
     if (req.method === 'GET' && url.pathname === '/pay/return') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(returnPage(String(url.searchParams.get('out_trade_no') || '')));
-    }
-
-    if (req.method === 'POST' && ['/api/refund', '/api/refund/query', '/api/close'].includes(url.pathname)) {
-      if (!adminAllowed(req)) return json(res, 403, { error: 'admin_required' });
-      if (!sdk) return notReady(res);
-      const form = await readForm(req);
-      const orderNo = String(form.order || '').trim();
-      const order = ORDER_PATTERN.test(orderNo) ? store.orders[orderNo] : null;
-      if (!order) return json(res, 404, { error: 'order_not_found' });
-      let outcome;
-      if (url.pathname === '/api/refund') {
-        if (order.status !== 'PAID') return json(res, 409, { error: 'order_not_paid' });
-        outcome = await refundTrade(order, form);
-      } else if (url.pathname === '/api/refund/query') {
-        outcome = await queryRefund(order, String(form.out_request_no || '').trim());
-      } else {
-        outcome = await closeTrade(order);
-      }
-      return json(res, outcome.status, outcome.body);
+      return res.end(returnPage(String(url.searchParams.get('order') || url.searchParams.get('out_trade_no') || '')));
     }
 
     return json(res, 404, { error: 'not_found' });
@@ -594,14 +479,13 @@ server.listen(config.port, config.bind, () => {
   if (!sdk) {
     console.log(`支付服务已启动（未配置密钥）：http://${config.bind}:${config.port}`);
     console.log('沙箱：确认项目根 .alipay-sandbox.json；生产：AIPAY_ENV=production 并在 .env 配置密钥。');
+    console.log('还需配置 AIPAY_OUT_PRODUCT_ID（即刻收外部商品 ID）与 AIPAY_EXTERNAL_BUYER_ID（权益受益人标识）。');
     return;
   }
   console.log(`支付服务已启动：http://${config.bind}:${config.port}（${config.mode === 'sandbox' ? '沙箱环境' : '生产环境'}）`);
-  console.log(`同步回跳：${config.returnUrl}`);
-  console.log(config.notifyUrl ? `异步通知：${config.notifyUrl}` : '未配置 PAY_NOTIFY_URL：下单不传 notify_url，由服务端主动查单确认结果。');
-  if (config.notifyUrl && !config.sellerId && !config.sellerEmail) {
-    console.warn('未配置 AIPAY_SELLER_ID：异步通知会因收款方无法核对而被拒绝，支付结果改由主动查单确认。');
-  }
+  console.log(`外部商品 ID：${config.outProductId}`);
+  console.log(`购买回跳：${config.returnUrl}`);
+  console.log('支付结果以 purchase.query 为准，本服务不接收异步通知。');
   reconcilePending();
   setInterval(reconcilePending, 60 * 1000);
 });
